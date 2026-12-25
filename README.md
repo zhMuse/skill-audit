@@ -34,7 +34,21 @@ report is not proof of safety.
 
 ## Status
 
-v0.1: the first working checker is here. It covers the checks above
+v0.2: the first working checker is here. It covers the checks above
 with simple, readable tripwire patterns, and reports file types and
 referenced hosts alongside the verdict. Work in progress, may change
 direction.
+
+
+## What v0.2 adds: auditing the prose
+
+A skill's payload is usually sentences, not shell commands. v0.2 adds tripwires for the words themselves:
+
+- prompt-injection phrasing and secrecy instructions ("ignore previous instructions", "do not tell the user")
+- role-impersonation markers (`<system>`, `[INST]`, developer mode)
+- environment secrets sent outbound (`$API_KEY` on a curl line)
+- long base64-looking blobs, always-on activation triggers
+- invisible/bidi unicode hiding text from the human reader (ZWJ excluded — it is legitimate inside emoji)
+- binary/archive files shipped, symlinks escaping the folder
+
+13 tests. Categories informed by public skill-scanner write-ups and the OWASP Agentic Skills Top 10; patterns written from scratch and kept narrow on purpose: precision is a feature, because a tripwire that cries wolf teaches people to ignore it.
