@@ -19,6 +19,22 @@ A small static checker that reads an agent skill or repository without executing
 
 Every verdict comes with reasons, never a bare score.
 
+## Usage
+
+```sh
+python3 audit.py path/to/skill          # readable report with a verdict
+python3 audit.py path/to/skill --json   # machine-readable, for scripts
+python3 -m unittest test_audit -v       # run the tests
+```
+
+Exit code is 1 when a high-severity pattern is found, 0 otherwise.
+The checker only reads text files; it never executes anything from the
+skill. A finding is a prompt to read, not proof of malice, and a clean
+report is not proof of safety.
+
 ## Status
 
-Early seed: spec first, code later. Work in progress, may change direction.
+v0.1: the first working checker is here. It covers the checks above
+with simple, readable tripwire patterns, and reports file types and
+referenced hosts alongside the verdict. Work in progress, may change
+direction.
