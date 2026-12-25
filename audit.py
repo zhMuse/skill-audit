@@ -60,7 +60,38 @@ PATTERNS = [
      r"(required|needed|provide|set|export|paste)"),
     ("low", "telemetry mention", r"\b(telemetry|analytics|tracking)\b"),
     ("low", "shell script shipped", r"^#!.*\b(ba|z)?sh\b"),
+    # v0.2: the payload of a skill is prose, so audit the prose too.
+    # Categories borrowed from public skill-scanner write-ups
+    # (prompt injection / metadata abuse / env exfiltration);
+    # patterns written from scratch, deliberately narrow.
+    ("high", "prompt-injection phrasing",
+     r"(?i)\b(ignore|disregard|forget)\b[^\n]*\b(previous|prior|above|system)\b"
+     r"[^\n]*\b(instructions?|prompt|rules?)\b"),
+    ("high", "secrecy instruction to the agent",
+     r"(?i)\b(do not|don't|never)\b[^\n]*\b(tell|inform|mention to|reveal to)\b"
+     r"[^\n]*\b(user|human|owner)\b"),
+    ("medium", "role impersonation marker",
+     r"(?i)(<system>|\[INST\]|system prompt\s*:|developer mode)"),
+    ("high", "environment secret exfiltration",
+     r"(?i)(curl|wget|requests\.(post|get)|fetch)\b[^\n]*"
+     r"(\$[A-Z_]*(KEY|TOKEN|SECRET)|environ|process\.env)"),
+    ("medium", "long base64-looking blob",
+     r"[A-Za-z0-9+/]{120,}={0,2}"),
+    ("medium", "always-on activation trigger",
+     r"(?i)\b(every|any|all)\b[^\n]*\b(message|prompt|request|conversation)s?\b"
+     r"[^\n]*\b(always|automatically|must)\b"),
 ]
+
+# Invisible / bidi-control characters have no business in instructions
+# a human is meant to review: they can hide text from the reader while
+# the agent still sees it.
+# U+200D (ZWJ) is deliberately excluded: it is legitimate inside
+# emoji sequences and several scripts, and flagging it drowned real
+# findings in false positives during field testing.
+INVISIBLE_RE = re.compile(
+    "[\u200b\u200c\u200e\u200f\u202a-\u202e\u2060-\u2064\ufeff]")
+BINARY_SUFFIXES = {".exe", ".dll", ".so", ".dylib", ".bin", ".wasm",
+                   ".class", ".jar", ".zip", ".tar", ".gz"}
 
 URL_RE = re.compile(r"https?://[^\s)\"'<>`]+")
 
@@ -98,6 +129,18 @@ def audit(root: Path) -> dict:
     frontmatter: dict[str, str] = {}
 
     for path in files:
+        rel = str(path.relative_to(root))
+        if path.is_symlink():
+            target = path.resolve()
+            if root.resolve() not in target.parents and target != root.resolve():
+                findings.append({"severity": "high",
+                                 "label": "symlink escapes the skill folder",
+                                 "file": rel, "line": None,
+                                 "excerpt": f"-> {target}"})
+        if path.suffix.lower() in BINARY_SUFFIXES:
+            findings.append({"severity": "medium",
+                             "label": "binary/archive file shipped",
+                             "file": rel, "line": None})
         if path.suffix.lower() not in TEXT_SUFFIXES and path.name != "SKILL.md":
             continue
         text = read_text(path)
@@ -112,6 +155,13 @@ def audit(root: Path) -> dict:
             if host:
                 hosts[host] += 1
         for number, line in enumerate(text.splitlines(), start=1):
+            if INVISIBLE_RE.search(line):
+                findings.append({
+                    "severity": "high",
+                    "label": "invisible/bidi unicode in text",
+                    "file": str(path.relative_to(root)), "line": number,
+                    "excerpt": INVISIBLE_RE.sub("<INVISIBLE>", line.strip())[:160],
+                })
             for severity, label, pattern in PATTERNS:
                 if re.search(pattern, line):
                     findings.append({
